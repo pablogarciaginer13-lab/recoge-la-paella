@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Atrapa la Paella</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+        }
+        body {
+            background: #222;
+            font-family: Arial, sans-serif;
+            overflow: hidden;
+            position: relative;
+        }
+        #gameContainer {
+            width: 100vw;
+            height: 100vh;
+            max-width: 500px;
+            margin: 0 auto;
+            background: linear-gradient(to bottom, #87CEEB, #E0F6FF);
+            position: relative;
+            overflow: hidden;
+            border-left: 2px solid #333;
+            border-right: 2px solid #333;
+        }
+        #ui {
+            position: absolute;
+            top: 10px;
+            left: 0;
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            padding: 0 20px;
+            font-size: 20px;
+            font-weight: bold;
+            color: #333;
+            z-index: 10;
+        }
+        .heart {
+            color: red;
+        }
+        #basket {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 80px;
+            height: 50px;
+            background: #555;
+            border-radius: 0 0 40px 40px;
+            border: 4px solid #333;
+            box-shadow: inset 0 8px 0 #777;
+        }
+        #basket::before {
+            content: '';
+            position: absolute;
+            top: -10px;
+            left: -5px;
+            width: 90px;
+            height: 10px;
+            background: #333;
+            border-radius: 5px;
+        }
+        .item {
+            position: absolute;
+            font-size: 35px;
+            text-align: center;
+            line-height: 1;
+        }
+        #chefAlert {
+            position: absolute;
+            top: 30%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(255, 255, 255, 0.95);
+            border: 3px solid #ff4444;
+            border-radius: 15px;
+            padding: 15px 20px;
+            width: 85%;
+            text-align: center;
+            font-weight: bold;
+            font-size: 18px;
+            color: #222;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+            display: none;
+            z-index: 15;
+            animation: popIn 0.3s ease;
+        }
+        @keyframes popIn {
+            0% { transform: translate(-50%, -50%) scale(0.7); opacity: 0; }
+            100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+        }
+        #gameOverScreen {
+            display: none;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 20;
+        }
+        #gameOverScreen h1 {
+            font-size: 40px;
+            margin-bottom: 20px;
+            color: #ff4444;
+        }
+        #gameOverScreen p {
+            font-size: 24px;
+            margin-bottom: 30px;
+        }
+        #restartBtn {
+            padding: 15px 30px;
+            font-size: 20px;
+            font-weight: bold;
+            background: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+
+<div id="gameContainer">
+    <div id="ui">
+        <div id="scoreDisplay">Puntos: 0</div>
+        <div id="livesDisplay">Vidas: <span class="heart">❤️</span><span class="heart">❤️</span><span class="heart">❤️</span></div>
+    </div>
+    
+    <div id="chefAlert">🧑‍🍳 ¡Muy mal Borni, no dejes escapar ingredientes!</div>
+    <div id="basket"></div>
+
+    <div id="gameOverScreen">
+        <h1>¡Fin del Juego!</h1>
+        <p id="finalScore">Puntos: 0</p>
+        <button id="restartBtn" onclick="resetGame()">Jugar de nuevo</button>
+    </div>
+</div>
+
+<script>
+    const container = document.getElementById('gameContainer');
+    const basket = document.getElementById('basket');
+    const scoreDisplay = document.getElementById('scoreDisplay');
+    const livesDisplay = document.getElementById('livesDisplay');
+    const chefAlert = document.getElementById('chefAlert');
+    const gameOverScreen = document.getElementById('gameOverScreen');
+    const finalScore = document.getElementById('finalScore');
+
+    const GOOD_ITEMS = [
+        { emoji: '🌾', label: 'arroz' },
+        { emoji: '🍗', label: 'pollo' },
+        { emoji: '🫘', label: 'alubia' },
+        { emoji: '🦐', label: 'marisco' },
+        { emoji: '🍋', label: 'limon' }
+    ];
+
+    const BAD_ITEMS = [
+        { emoji: '🍍', label: 'pina' },
+        { emoji: '🍕', label: 'pizza' },
+        { emoji: '🥫', label: 'tomate_bote' },
+        { emoji: '🧦', label: 'calcetin' }
+    ];
+
+    let score = 0;
+    let lives = 3;
+    let gameActive = true;
+    let items = [];
+    let speedMultiplier = 1;
+    let spawnRate = 1200;
+    let gameWidth = container.clientWidth;
+    let basketWidth = 80;
+    let basketX = gameWidth / 2;
+    let alertTimeout = null;
+
+    window.addEventListener('resize', () => {
+        gameWidth = container.clientWidth;
+    });
+
+    container.addEventListener('touchmove', (e) => {
+        if (!gameActive) return;
+        const rect = container.getBoundingClientRect();
+        const touchX = e.touches.clientX - rect.left;
+        moveBasket(touchX);
+    });
+
+    container.addEventListener('mousemove', (e) => {
+        if (!gameActive) return;
+        const rect = container.getBoundingClientRect();
+        const mouseX = e.clientX - rect.left;
+        moveBasket(mouseX);
+    });
+
+    function moveBasket(xPosition) {
+        basketX = Math.max(basketWidth / 2, Math.min(gameWidth - basketWidth / 2, xPosition));
+        basket.style.left = `${basketX}px`;
+    }
+
+    function createItem() {
+        if (!gameActive) return;
+
+        const isGood = Math.random() > 0.4;
+        const pool = isGood ? GOOD_ITEMS : BAD_ITEMS;
+        const choice = pool[Math.floor(Math.random() * pool.length)];
+
+        const itemEl = document.createElement('div');
+        itemEl.className = 'item';
+        itemEl.innerText = choice.emoji;
+        
+        const size = 35;
+        const startX = Math.random() * (gameWidth - size);
+        
+        itemEl.style.left = `${startX}px`;
+        itemEl.style.top = `-50px`;
+        container.appendChild(itemEl);
+
+        items.push({
+            element: itemEl,
+            x: startX,
+            y: -50,
+            speed: (3 + Math.random() * 3) * speedMultiplier,
+            good: isGood
+        });
+
+        if (score > 0 && score % 5 === 0) {
+            speedMultiplier += 0.05;
+        }
+
+        setTimeout(createItem, Math.max(500, spawnRate - (score * 10)));
+    }
+
+    function triggerChefAlert() {
+        chefAlert.style.display = 'block';
+        
+        if (alertTimeout) clearTimeout(alertTimeout);
+        
+        alertTimeout = setTimeout(() => {
+            chefAlert.style.display = 'none';
+        }, 1500);
+    }
+
+    function updateGame() {
+        if (!gameActive) return;
+
+        const containerHeight = container.clientHeight;
+        const basketY = containerHeight - 80;
+
+        for (let i = items.length - 1; i >= 0; i--) {
+            let item = items[i];
+            item.y += item.speed;
+            item.element.style.top = `${item.y}px`;
+
+            if (item.y >= basketY && item.y <= basketY + 30) {
+                const itemCenterX = item.x + 17;
+                if (itemCenterX >= basketX - basketWidth / 2 && itemCenterX <= basketX + basketWidth / 2) {
+                    
+                    if (item.good) {
+                        score += 1;
+                        scoreDisplay.innerText = `Puntos: ${score}`;
+                    } else {
+                        takeDamage();
+                    }
+
+                    item.element.remove();
+                    items.splice(i, 1);
+                    continue;
+                }
+            }
+
+            if (item.y > containerHeight) {
+                if (item.good) {
+                    triggerChefAlert();
+                }
+                
+                item.element.remove();
+                items.splice(i, 1);
+            }
+        }
+
+        requestAnimationFrame(updateGame);
+    }
+
+    function takeDamage() {
+        lives -= 1;
+        let hearts = '';
+        for (let i = 0; i < lives; i++) {
+            hearts += '❤️';
+        }
+        livesDisplay.innerHTML = `Vidas: <span class="heart">${hearts}</span>`;
+
+        if (lives <= 0) {
+            endGame();
+        }
+    }
+
+    function endGame() {
+        gameActive = false;
+        finalScore.innerText = `Puntos: ${score}`;
+        gameOverScreen.style.display = 'flex';
+        chefAlert.style.display = 'none';
+        
+        items.forEach(item => item.element.remove());
+        items = [];
+    }
+
+    function resetGame() {
+        score = 0;
+        lives = 3;
+        speedMultiplier = 1;
+        gameActive = true;
+        scoreDisplay.innerText = `Puntos: 0`;
+        livesDisplay.innerHTML = `Vidas: <span class="heart">❤️</span><span class="heart">❤️</span><span class="heart">❤️</span>`;
+        gameOverScreen.style.display = 'none';
+        chefAlert.style.display = 'none';
+        
+        updateGame();
+        createItem();
+    }
+
+    updateGame();
+    createItem();
+</script>
+
+</body>
+</html>
